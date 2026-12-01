@@ -114,9 +114,19 @@ python scripts/router.py reset
 
 ---
 
-## 🔮 Future-Proof (Adding New Models)
+## 🔮 Model Tiers (Gemini 4 + Local Dual LM Studio)
 
-When new frontier models (e.g., **Gemini 4.0 Argon**, Claude 5, etc.) are released, you can adapt the router in seconds via `router_config.json`:
+`router_config.json` maps Antigravity models into 4 quota-aware buckets alongside Dual Local LM Studio offloading:
+
+| Bucket | Tier | Models / Patterns | Role |
+| :--- | :--- | :--- | :--- |
+| `gemini_flash` | `cheap` | `flash`, `lite`, `hydrogen` (**Gemini 4 Hydrogen**) | Fast responses, search, routine agentic coding (`T0`/`T1`) |
+| `gemini_pro` | `strong` | `gemini.*pro`, `\bpro\b`, `neon` (**Gemini 4 Neon**) | Cost-controlled advanced reasoning, analysis & architecture (`T2`/`T3`) |
+| `gemini_carbon` / `claude` | `premium` | `carbon` (**Gemini 4 Carbon**), `claude`, `opus`, `sonnet` | Major overhauls & heaviest reasoning (`T3+`) |
+
+> Under **`RED`** quota, the cloud model switches to **pure orchestrator mode**: all code generation, unit tests, error diagnosis, and Phase 3 audits are offloaded to LM Studio via `execute_local_task` (0 cloud tokens).
+
+You can also add custom frontier buckets directly in `router_config.json`:
 
 ```json
 {

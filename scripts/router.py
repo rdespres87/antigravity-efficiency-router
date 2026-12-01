@@ -590,13 +590,13 @@ def _build_local_directive(loc_str: str, lvl: str, hint: str) -> str:
         return ""
     if lvl == "RED":
         return (
-            ' | [LOCAL-FIRST MAKER] Quota RED: MUST offload code/tests/commits (>20L) '
+            ' | [LOCAL-FIRST MAKER] Quota RED: MUST offload code/tests/docs/commits (>10L) '
             'to execute_local_task(role="maker") [Splash, 0 tok, FIFO queue]; '
             'Phase 3 audit -> role="inquisitor" [35B] | NO silent cloud fallback'
         )
-    if lvl == "YELLOW" or (hint or "").startswith(("T1", "T2")):
+    if lvl == "YELLOW" or (hint or "").startswith(("T1", "T2", "T3")):
         return (
-            ' | [LOCAL-FIRST MAKER] Offload code/tests/commits (>20L) '
+            ' | [LOCAL-FIRST MAKER] Offload code/tests/docs/commits (>10L) '
             'to execute_local_task(role="maker") [Splash, 0 tok, FIFO queue]; '
             'Phase 3 audit -> role="inquisitor" [35B] | NO silent cloud fallback'
         )
@@ -711,8 +711,14 @@ def run_hook():
     loc_str = _check_local_lm_status()
     local_dir = _build_local_directive(loc_str, lvl, hint)
     head_str = _check_headroom_status()
-    msg = "[router] main={b}/{t} | 5h {p5} . 7d {p7} ({src}) | {lvl} | task~{h}{d}{loc}{ldir}{head} | [PHASE TRANSITIONS] Output phase banner (### [PHASE X/5 : ...]) ONCE per phase transition (do not repeat on every tool call)!".format(
-        b=bucket, t=tier, p5=p5_str, p7=p7_str, lvl=lvl, h=hint, d=dispatch, src=real_source, loc=loc_str, ldir=local_dir, head=head_str
+    active_model = model or bucket
+    loc_badge = loc_str.replace(" | local=", "").strip() or "off"
+    badge_dir = (
+        f" | [MODEL BADGE] End every final reply with: "
+        f"> **Modèle**: `{active_model}` ({lvl} · task~{hint}) | **Local**: `{loc_badge}`"
+    )
+    msg = "[router] main={b}/{t} | 5h {p5} . 7d {p7} ({src}) | {lvl} | task~{h}{d}{loc}{ldir}{head}{badge} | [PHASE TRANSITIONS] Output phase banner (### [PHASE X/5 : ...]) ONCE per phase transition (do not repeat on every tool call)!".format(
+        b=bucket, t=tier, p5=p5_str, p7=p7_str, lvl=lvl, h=hint, d=dispatch, src=real_source, loc=loc_str, ldir=local_dir, head=head_str, badge=badge_dir
     )
 
     # Only inject visible system message on the initial invocation of a user turn (invocationNum <= 1)

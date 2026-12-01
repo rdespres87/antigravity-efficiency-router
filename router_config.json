@@ -27,12 +27,19 @@
       "budget_7d": 70000000,
       "calibrated_5h": "2026-10-04 03:07"
     },
+    "gemini_carbon": {
+      "tier": "premium",
+      "patterns": [
+        "carbon"
+      ],
+      "budget_5h": 15000000,
+      "budget_7d": 70000000
+    },
     "gemini_pro": {
       "tier": "strong",
       "patterns": [
         "gemini.*pro",
         "\\bpro\\b",
-        "argon",
         "neon"
       ],
       "budget_5h": 15000000,

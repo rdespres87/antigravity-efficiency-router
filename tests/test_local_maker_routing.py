@@ -118,17 +118,17 @@ class TestBuildLocalDirective(unittest.TestCase):
         self.assertNotIn("MUST offload", directive)
         self.assertIn('role="maker"', directive)
 
-    def test_green_quota_t1_t2_with_splash_suggests_maker(self) -> None:
-        for hint in ("T1", "T2"):
+    def test_green_quota_t1_t2_t3_with_splash_suggests_maker(self) -> None:
+        for hint in ("T1", "T2", "T3"):
             directive = router._build_local_directive(" | local=dual(splash+35b)", "GREEN", hint)
             self.assertIn("[LOCAL-FIRST MAKER]", directive)
+            self.assertIn(">10L", directive)
 
-    def test_green_quota_t0_t3_stays_silent(self) -> None:
-        for hint in ("T0", "T3"):
-            self.assertEqual(
-                router._build_local_directive(" | local=dual(splash+35b)", "GREEN", hint),
-                "",
-            )
+    def test_green_quota_t0_stays_silent(self) -> None:
+        self.assertEqual(
+            router._build_local_directive(" | local=dual(splash+35b)", "GREEN", "T0"),
+            "",
+        )
 
     def test_no_directive_when_splash_absent(self) -> None:
         self.assertEqual(
@@ -164,6 +164,14 @@ class TestBuildLocalDirective(unittest.TestCase):
     def test_classify_neon_maps_to_gemini_pro(self) -> None:
         cfg = router.load_config()
         self.assertEqual(router.classify("gemini-4-neon-medium", cfg), "gemini_pro")
+
+    def test_classify_gemini4_tiers_map_to_expected_buckets(self) -> None:
+        cfg = router.load_config()
+        self.assertEqual(router.classify("gemini-4-hydrogen", cfg), "gemini_flash")
+        self.assertEqual(router.classify("gemini-4-neon", cfg), "gemini_pro")
+        self.assertEqual(router.classify("gemini-4-carbon", cfg), "gemini_carbon")
+        self.assertEqual(cfg["buckets"]["gemini_carbon"]["tier"], "premium")
+        self.assertEqual(cfg["buckets"]["gemini_pro"]["tier"], "strong")
 
 
 if __name__ == "__main__":
