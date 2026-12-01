@@ -23,6 +23,7 @@ import time
 import urllib.request
 import urllib.error
 from pathlib import Path
+from typing import Optional
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(ROOT, "router_config.json")
@@ -583,6 +584,40 @@ def _check_local_lm_status(host: str = "http://127.0.0.1:1234") -> str:
     return " | local=busy(queued)" if busy else " | ⚠️ local=NO_MODEL"
 
 
+def _read_local_telemetry_badge(stats_path: Optional[str] = None) -> str:
+    """Return compact cumulative local telemetry summary for the model badge."""
+    path = stats_path or os.environ.get(
+        "TIERED_ROUTER_STATS_PATH",
+        os.path.expanduser("~/.gemini/tmp/tiered_router_stats.jsonl"),
+    )
+    calls = 0
+    tokens = 0
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                calls += 1
+                if rec.get("success"):
+                    try:
+                        tokens += max(0, int(rec.get("tokens_used") or 0))
+                    except (TypeError, ValueError):
+                        pass
+    except OSError:
+        return ""
+    if calls == 0:
+        return ""
+    tok_str = f"{tokens / 1000:.1f}k" if tokens >= 1000 else str(tokens)
+    return f"{calls} local, {tok_str} tok"
+
+
 def _build_local_directive(loc_str: str, lvl: str, hint: str) -> str:
     """Return an active PreInvocation Maker directive when Splash is loaded or queued."""
     low_loc = (loc_str or "").lower()
@@ -713,9 +748,12 @@ def run_hook():
     head_str = _check_headroom_status()
     active_model = model or bucket
     loc_badge = loc_str.replace(" | local=", "").strip() or "off"
+    telem_badge = _read_local_telemetry_badge()
+    telem_suffix = f" · {telem_badge}" if telem_badge else ""
     badge_dir = (
         f" | [MODEL BADGE] End every final reply with: "
-        f"> **Modèle**: `{active_model}` ({lvl} · task~{hint}) | **Local**: `{loc_badge}`"
+        f"> **Modèle**: `{active_model}` ({lvl} · task~{hint}) | **Local**: `{loc_badge}`{telem_suffix} "
+        f"(also note Maker/Inquisitor if used this turn)"
     )
     msg = "[router] main={b}/{t} | 5h {p5} . 7d {p7} ({src}) | {lvl} | task~{h}{d}{loc}{ldir}{head}{badge} | [PHASE TRANSITIONS] Output phase banner (### [PHASE X/5 : ...]) ONCE per phase transition (do not repeat on every tool call)!".format(
         b=bucket, t=tier, p5=p5_str, p7=p7_str, lvl=lvl, h=hint, d=dispatch, src=real_source, loc=loc_str, ldir=local_dir, head=head_str, badge=badge_dir

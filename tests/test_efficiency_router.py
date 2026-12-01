@@ -83,6 +83,43 @@ class TestHeadroomPostTool(unittest.TestCase):
             headroom_post_tool.main()
         self.assertEqual(out.getvalue().strip(), "{}")
 
+    def test_main_compresses_large_run_command_and_ignores_short(self) -> None:
+        """run_command >= 80 lines records compressed state; < 80 lines is ignored."""
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = os.path.join(tmp, "state.json")
+            short_payload = json.dumps({
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}},
+                "toolResult": {"output": "line\n" * 10},
+            })
+            long_payload = json.dumps({
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "git diff"}},
+                "toolResult": {"output": "line\n" * 85},
+            })
+            with (
+                patch.object(headroom_post_tool, "DATA_DIR", tmp),
+                patch.object(headroom_post_tool, "STATE_FILE", state_file),
+                patch.object(
+                    headroom_post_tool,
+                    "compress_with_headroom",
+                    return_value={"success": True, "hash": "abc", "original_tokens": 85, "compressed_tokens": 40, "tokens_saved": 45},
+                ) as comp_mock,
+            ):
+                with patch("sys.stdin", io.StringIO(short_payload)), patch("sys.stdout", io.StringIO()):
+                    headroom_post_tool.main()
+                comp_mock.assert_not_called()
+
+                with patch("sys.stdin", io.StringIO(long_payload)), patch("sys.stdout", io.StringIO()) as out:
+                    headroom_post_tool.main()
+                self.assertEqual(out.getvalue().strip(), "{}")
+                comp_mock.assert_called_once()
+                with open(state_file, "r", encoding="utf-8") as fh:
+                    saved = json.load(fh)
+                self.assertEqual(saved["file"], "cmd:git diff")
+                self.assertEqual(saved["lines"], 85)
+
 
 if __name__ == "__main__":
     unittest.main()

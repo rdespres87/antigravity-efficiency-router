@@ -173,6 +173,22 @@ class TestBuildLocalDirective(unittest.TestCase):
         self.assertEqual(cfg["buckets"]["gemini_carbon"]["tier"], "premium")
         self.assertEqual(cfg["buckets"]["gemini_pro"]["tier"], "strong")
 
+    def test_read_local_telemetry_badge(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stats_path = os.path.join(tmp, "stats.jsonl")
+            self.assertEqual(router._read_local_telemetry_badge(stats_path), "")
+            with open(stats_path, "w", encoding="utf-8") as fh:
+                fh.write('{"success": true, "tokens_used": 1200}\n')
+                fh.write('{"success": false, "tokens_used": 500}\n')
+                fh.write('{bad json\n')
+                fh.write('{"success": true, "tokens_used": 300}\n')
+            self.assertEqual(
+                router._read_local_telemetry_badge(stats_path),
+                "3 local, 1.5k tok",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

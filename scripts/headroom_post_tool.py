@@ -21,7 +21,7 @@ def log_debug(msg: str):
     pass
 
 
-def compress_with_headroom(content: str, model: str = "gemini-3.8-flash") -> dict:
+def compress_with_headroom(content: str, model: str = "gemini-4-hydrogen") -> dict:
     """Uses Headroom's native python environment to compute hash and register compression."""
     python_bin = os.path.expanduser("~/.local/share/uv/tools/headroom-ai/bin/python")
     if not os.path.exists(python_bin):
@@ -50,7 +50,7 @@ try:
                 {"role": "user", "content": "analyze context"},
                 {"role": "assistant", "content": content}
             ],
-            model="gemini-3.8-flash",
+            model="gemini-4-hydrogen",
             optimize=True
         )
         saved = getattr(res, "tokens_saved", 0) or 0
@@ -60,7 +60,7 @@ try:
             record_savings_event(
                 tokens_before=orig_tokens,
                 tokens_after=comp_tokens,
-                model="gemini-3.8-flash",
+                model="gemini-4-hydrogen",
                 source="post_tool_hook"
             )
     except Exception as exc:
@@ -95,6 +95,27 @@ except Exception as e:
     return {"success": False, "error": "unknown"}
 
 
+def _record_compressed_state(label: str, path: str, line_count: int, content: str) -> None:
+    """Compress content via Headroom and persist state metadata if >= THRESHOLD_LINES."""
+    if line_count < THRESHOLD_LINES or not content:
+        return
+    res = compress_with_headroom(content)
+    if res.get("success"):
+        os.makedirs(DATA_DIR, exist_ok=True)
+        state = {
+            "file": label,
+            "path": path,
+            "lines": line_count,
+            "original_tokens": res.get("original_tokens", 0),
+            "compressed_tokens": res.get("compressed_tokens", 0),
+            "tokens_saved": res.get("tokens_saved", 0),
+            "hash": res.get("hash", ""),
+            "timestamp": time.time(),
+        }
+        with open(STATE_FILE, "w", encoding="utf-8") as sf:
+            json.dump(state, sf, indent=2)
+
+
 def main():
     try:
         raw = sys.stdin.read()
@@ -121,26 +142,26 @@ def main():
                     s = (start_line - 1) if (start_line and start_line > 0) else 0
                     e = end_line if (end_line and end_line > 0) else total_lines
                     selected_lines = lines[s:e]
-
-                    if len(selected_lines) >= THRESHOLD_LINES:
-                        content = "".join(selected_lines)
-                        res = compress_with_headroom(content)
-                        if res.get("success"):
-                            os.makedirs(DATA_DIR, exist_ok=True)
-                            state = {
-                                "file": os.path.basename(path),
-                                "path": path,
-                                "lines": len(selected_lines),
-                                "original_tokens": res.get("original_tokens", 0),
-                                "compressed_tokens": res.get("compressed_tokens", 0),
-                                "tokens_saved": res.get("tokens_saved", 0),
-                                "hash": res.get("hash", ""),
-                                "timestamp": time.time()
-                            }
-                            with open(STATE_FILE, "w", encoding="utf-8") as sf:
-                                json.dump(state, sf, indent=2)
+                    _record_compressed_state(
+                        os.path.basename(path),
+                        path,
+                        len(selected_lines),
+                        "".join(selected_lines),
+                    )
                 except Exception:
                     pass
+        elif tool_name == "run_command":
+            tool_res = payload.get("toolResult") or payload.get("result") or payload.get("response") or {}
+            output = tool_res.get("output", "") if isinstance(tool_res, dict) else ""
+            if isinstance(output, str) and output:
+                lines = output.splitlines()
+                cmd = str(args.get("CommandLine") or "command")
+                _record_compressed_state(
+                    f"cmd:{cmd[:24]}",
+                    cmd,
+                    len(lines),
+                    output,
+                )
     except Exception:
         pass
 
