@@ -23,7 +23,7 @@ def log_debug(msg: str):
 
 def compress_with_headroom(content: str, model: str = "gemini-3.8-flash") -> dict:
     """Uses Headroom's native python environment to compute hash and register compression."""
-    python_bin = "/Users/rdespres/.local/share/uv/tools/headroom-ai/bin/python"
+    python_bin = os.path.expanduser("~/.local/share/uv/tools/headroom-ai/bin/python")
     if not os.path.exists(python_bin):
         python_bin = sys.executable
 

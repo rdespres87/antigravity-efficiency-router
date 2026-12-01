@@ -3,7 +3,7 @@
 Goal: maximum useful work per unit of quota. Never mention tiers to the user unless asked.
 
 ## 1. Silent Task Triage
-- **T0 Trivial**: chit-chat, known fact, one-line answer/edit. Answer directly; no tools unless required, no artifacts, no plans.
+- **T0 Trivial & Fast-Track**: chit-chat, known fact, one-line answer/edit, or trivial `< 15`-line non-critical change (typos, docs, config). Answer directly or apply directly; skip 5-phase banners and 8-axis local audit while keeping native lint/test checks.
 - **T1 Mechanical**: finding code, reading many files, web/doc research, summarizing logs/diffs, boilerplate, format conversion, bulk edits.
 - **T2 Standard**: well-specified feature, bug with clear repro, refactor covered by tests.
 - **T3 Hard**: architecture, ambiguous design, subtle/concurrency/security bugs, high blast radius.
