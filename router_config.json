@@ -50,7 +50,8 @@
       "patterns": [
         "flash",
         "lite",
-        "hydrogen"
+        "hydrogen",
+        "helium"
       ],
       "budget_5h": 50000000,
       "budget_7d": 200000000
