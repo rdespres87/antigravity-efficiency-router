@@ -25,15 +25,30 @@ import urllib.error
 from pathlib import Path
 from typing import Optional
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from classifier import (  # noqa: E402
+    D7,
+    H5,
+    _CONTINUATION,
+    _T1,
+    _T2,
+    _T3,
+    classify,
+    classify_task,
+    level_for,
+    raw_classify,
+    window_usage,
+)
+
+ROOT = os.path.dirname(_SCRIPTS_DIR)
 CONFIG_PATH = os.path.join(ROOT, "router_config.json")
 DATA_DIR = os.path.join(ROOT, "data")
 LOG_PATH = os.path.join(DATA_DIR, "usage.jsonl")
 STATE_PATH = os.path.join(DATA_DIR, "state.json")
 LAST_PAYLOAD_PATH = os.path.join(DATA_DIR, "last_payload.json")
-
-H5 = 5 * 3600
-D7 = 7 * 86400
 
 
 LOCK_PATH = os.path.join(DATA_DIR, ".router.lock")
@@ -299,19 +314,6 @@ def compact_ledger(entries):
 
 
 # ---------------------------------------------------------------------- logic
-def classify(model, cfg):
-    raw = (model or "").strip()
-    aliases = cfg.get("aliases", {})
-    if raw in aliases:
-        return aliases[raw]
-    low = raw.lower()
-    for name, bucket in cfg["buckets"].items():
-        for pat in bucket.get("patterns", []):
-            if re.search(pat, low):
-                return name
-    return "unknown"
-
-
 def estimate_tokens(payload, cfg, state):
     """Estimate effective tokens accounting for prompt caching and incremental deltas.
 
@@ -375,12 +377,6 @@ def estimate_tokens(payload, cfg, state):
     return min(max(tokens, marginal), max_tokens)
 
 
-_CONTINUATION = re.compile(
-    r"^(?:응|어|네|예|ㅇㅇ|ㅇ|그래|그렇게|계속|진행|해봐|해줘|다음|코드|짜줘|풀어줘|수정|1번|2번|3번|"
-    r"ok|okay|yes|yep|continue|proceed|go ahead|do it|fix it|run it|sure)",
-    re.I)
-
-
 def get_recent_requests(payload, tail_bytes=262144):
     """Return (current_request, previous_request) from transcript tail."""
     tp = payload.get("transcriptPath") or ""
@@ -414,83 +410,6 @@ def get_recent_requests(payload, tail_bytes=262144):
     curr = user_inputs[0] if user_inputs else ""
     prev = user_inputs[1] if len(user_inputs) > 1 else ""
     return curr, prev
-
-
-_T3 = re.compile(
-    r"아키텍처|설계|구조를? ?잡|architect|design|보안|security|취약|vulnerab|race cond|동시성|concurren|"
-    r"deadlock|데드락|메모리 ?누수|memory leak|성능 ?최적화|optimi[sz]|마이그레이션|migrat|"
-    r"원인 ?분석|root cause|trade-?off|어떤 방식이|best approach|scalab|확장성|고효율화|"
-    r"전략|strategy|접근 ?방식|어떻게 하면|how should|모델 ?(?:배치|분배)",
-    re.I)
-_T2 = re.compile(
-    r"구현|만들어|추가해|개발|implement|\badd\b|build|create|수정해|고쳐|\bfix|bug|버그|에러|error|"
-    r"테스트 ?작성|feature|기능|refactor|리팩",
-    re.I)
-_T1 = re.compile(
-    r"찾아|검색|search|find|grep|어디|where|요약|summar|번역|translat|변환|convert|정리해|목록|"
-    r"\blist\b|읽어|rename|포맷|format|로그|\blogs?\b|조사|리서치|research|알아봐|비교해",
-    re.I)
-
-
-def raw_classify(text):
-    if not text:
-        return 0
-    n = len(text)
-    if _T3.search(text):
-        s = 3
-    elif _T2.search(text):
-        s = 2
-    elif _T1.search(text):
-        s = 1
-    else:
-        s = 0 if n < 40 else 1
-    if s in (1, 2) and (n > 1500 or text.count("```") >= 2):
-        s += 1
-    return s
-
-
-def classify_task(curr_text, prev_text="", prev_tier=""):
-    """Heuristic complexity tier with multi-turn context inheritance."""
-    if not curr_text:
-        return "T?"
-    score = raw_classify(curr_text)
-    # Context inheritance: Only inherit when the user prompt is a continuation of prior deep work
-    if score <= 1 and len(curr_text) < 40 and _CONTINUATION.search(curr_text.strip()):
-        prev_score = raw_classify(prev_text) if prev_text else 0
-        if prev_score >= 2:
-            return "T%d(ctx)" % prev_score
-        if prev_tier and prev_tier.startswith(("T2", "T3")):
-            return prev_tier + "(ctx)"
-    return "T%d" % score
-
-
-def window_usage(entries, bucket, now):
-    u = {"t5": 0, "t7": 0, "n5": 0, "n7": 0}
-    for e in entries:
-        if e.get("bucket") != bucket:
-            continue
-        age = now - e.get("ts", 0)
-        if age <= D7:
-            u["t7"] += e.get("tok", 0)
-            u["n7"] += 1
-        if age <= H5:
-            u["t5"] += e.get("tok", 0)
-            u["n5"] += 1
-    return u
-
-
-def level_for(u, bcfg, cfg):
-    p5 = u["t5"] / float(max(bcfg.get("budget_5h", 1), 1))
-    p7 = u["t7"] / float(max(bcfg.get("budget_7d", 1), 1))
-    th = cfg.get("thresholds", {})
-    worst = max(p5, p7)
-    if worst >= th.get("red", 0.85):
-        lvl = "RED"
-    elif worst >= th.get("yellow", 0.6):
-        lvl = "YELLOW"
-    else:
-        lvl = "GREEN"
-    return lvl, p5, p7
 
 
 LMSTUDIO_LOCK_PATH = os.environ.get(
@@ -639,31 +558,15 @@ def _build_local_directive(loc_str: str, lvl: str, hint: str) -> str:
 
 
 def _check_headroom_status():
-    """Checks Headroom proxy status and recent auto-compressed files."""
-    status_part = ""
+    """Checks Headroom upstream proxy health on port 8787."""
     try:
         req = urllib.request.Request("http://127.0.0.1:8787/readyz")
         with urllib.request.urlopen(req, timeout=0.25) as resp:
             if resp.status == 200:
-                status_part = "headroom=on"
+                return " | headroom=on"
     except Exception:
-        status_part = "headroom=off"
-
-    state_file = os.path.join(DATA_DIR, "headroom_auto_compressed.json")
-    if os.path.exists(state_file):
-        try:
-            with open(state_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            age = time.time() - data.get("timestamp", 0)
-            if age < 30:
-                fn = data.get("file", "file")
-                lines = data.get("lines", 0)
-                h = data.get("hash", "")[:8]
-                return f" | {status_part} (compressed {fn} {lines}L #{h})"
-        except Exception:
-            pass
-
-    return f" | {status_part}" if status_part else ""
+        return " | headroom=off"
+    return ""
 
 
 # ----------------------------------------------------------------------- hook
@@ -866,174 +769,26 @@ def cmd_status():
     print("Calls logged (7d): {}  across {} conversations".format(len(entries), convs))
 
 
-BUCKET_COLORS = {"claude": "#d97757", "gemini_pro": "#4285f4", "gemini_flash": "#34a853", "unknown": "#9aa0a6"}
-
-DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-</head>
-<body class="bg-transparent text-[var(--foreground)] antialiased p-3">
-<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
-  <div class="flex items-center justify-between">
-    <div>
-      <div class="font-semibold">Efficiency Router</div>
-      <div class="text-xs text-[var(--muted-foreground)]" id="gen"></div>
-    </div>
-    <span id="lvl" class="text-xs font-semibold px-2 py-1 rounded-full"></span>
-  </div>
-  <div id="buckets" class="space-y-2"></div>
-  <div>
-    <div class="text-xs text-[var(--muted-foreground)] mb-1">Last 24h (estimated hourly tokens)</div>
-    <div id="chart" class="flex items-end gap-[2px] h-16"></div>
-    <div id="legend" class="flex gap-3 mt-1 text-xs text-[var(--muted-foreground)]"></div>
-  </div>
-  <div class="grid grid-cols-3 gap-2 text-center">
-    <div class="rounded-lg border border-[var(--border)] p-2"><div class="text-lg font-semibold" id="off"></div><div class="text-xs text-[var(--muted-foreground)]">Offload Ratio (7d, non-premium)</div></div>
-    <div class="rounded-lg border border-[var(--border)] p-2"><div class="text-lg font-semibold" id="calls"></div><div class="text-xs text-[var(--muted-foreground)]">Calls (7d)</div></div>
-    <div class="rounded-lg border border-[var(--border)] p-2"><div id="mix" class="flex h-3 rounded overflow-hidden mt-1"></div><div class="text-xs text-[var(--muted-foreground)] mt-2" id="mixl"></div></div>
-  </div>
-  <div id="rec" class="text-sm rounded-lg p-2 border border-[var(--border)]"></div>
-</div>
-<script>
-const D = __DATA__;
-const LV = {GREEN:["#34a853","OK"],YELLOW:["#f9ab00","Conserving"],RED:["#ea4335","Near Limit"]};
-const fmt = n => n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?Math.round(n/1e3)+"k":String(n);
-const pct = p => Math.round(p*100)+"%";
-document.getElementById("gen").textContent = D.generated + (D.real ? " · Quotas réels (API)" : " · Estimations");
-const lv = LV[D.level]; const b = document.getElementById("lvl");
-b.textContent = D.level+" · "+lv[1]; b.style.background = lv[0]+"26"; b.style.color = lv[0];
-const bar = (p,c) => `<div class="h-1.5 rounded bg-[var(--border)] overflow-hidden"><div class="h-full rounded" style="width:${Math.min(100,p*100)}%;background:${c}"></div></div>`;
-document.getElementById("buckets").innerHTML = D.buckets.map(x => {
-  if (x.real) {
-    const rem5 = x.p5 !== null ? Math.round((1 - x.p5) * 100) : null;
-    const rem7 = x.p7 !== null ? Math.round((1 - x.p7) * 100) : null;
-    const txt5 = x.disabled5 ? "DISABLED" : (rem5 !== null ? rem5 + "%" : "N/A");
-    const txt7 = x.disabled7 ? "DISABLED" : (rem7 !== null ? rem7 + "%" : "N/A");
-    const val5 = x.p5 !== null ? x.p5 : 0;
-    const val7 = x.p7 !== null ? x.p7 : 0;
-    return `<div class="grid grid-cols-[100px_1fr_1fr] gap-3 items-center text-xs">
-      <div><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${x.color}"></span>${x.name}</div>
-      <div><div class="flex justify-between text-[var(--muted-foreground)] mb-0.5"><span>5h remaining</span><span class="${x.disabled5 ? 'text-red-500 font-semibold' : ''}">${txt5}</span></div>${bar(val5,x.color)}</div>
-      <div><div class="flex justify-between text-[var(--muted-foreground)] mb-0.5"><span>7d remaining</span><span class="${x.disabled7 ? 'text-red-500 font-semibold' : ''}">${txt7}</span></div>${bar(val7,x.color)}</div>
-    </div>`;
-  }
-  return `<div class="grid grid-cols-[100px_1fr_1fr] gap-3 items-center text-xs">
-    <div><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${x.color}"></span>${x.name}</div>
-    <div><div class="flex justify-between text-[var(--muted-foreground)] mb-0.5"><span>5h ${fmt(x.t5)}/${fmt(x.b5)}</span><span>${pct(x.p5)} used (remaining ${pct(Math.max(0, 1 - x.p5))})</span></div>${bar(x.p5,x.color)}</div>
-    <div><div class="flex justify-between text-[var(--muted-foreground)] mb-0.5"><span>7d ${fmt(x.t7)}/${fmt(x.b7)}</span><span>${pct(x.p7)} used</span></div>${bar(x.p7,x.color)}</div>
-  </div>`;
-}).join("");
-const mx = Math.max(1, ...D.hourly.map(h => D.order.reduce((s,k)=>s+(h[k]||0),0)));
-document.getElementById("chart").innerHTML = D.hourly.map(h => {
-  const segs = D.order.filter(k=>h[k]).map(k=>`<div style="height:${h[k]/mx*64}px;background:${D.colors[k]}"></div>`).join("");
-  return `<div class="flex-1 flex flex-col-reverse rounded-sm overflow-hidden bg-[var(--border)]/30" title="${h.label}">${segs}</div>`;
-}).join("");
-document.getElementById("legend").innerHTML = D.order.map(k=>`<span><span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${D.colors[k]}"></span>${k}</span>`).join("");
-document.getElementById("off").textContent = D.offload===null?"-":pct(D.offload);
-document.getElementById("calls").textContent = D.calls;
-const MC = {T0:"#9aa0a6",T1:"#34a853",T2:"#4285f4",T3:"#d97757"};
-const tot = Object.values(D.mix).reduce((a,c)=>a+c,0)||1;
-document.getElementById("mix").innerHTML = ["T0","T1","T2","T3"].map(t=>`<div style="width:${(D.mix[t]||0)/tot*100}%;background:${MC[t]}"></div>`).join("");
-document.getElementById("mixl").textContent = "Task difficulty " + ["T0","T1","T2","T3"].map(t=>t+":"+((D.mix[t]||0))).join(" ");
-document.getElementById("rec").textContent = D.rec;
-</script>
-</body></html>
-"""
-
-
 def build_dashboard_data(cfg, now):
-    entries = read_ledger(now)
-    real = _fetch_antigravity_quotas()
-    use_real = real is not None
-    order = [k for k in cfg["buckets"] if k != "unknown"]
-    if any(e.get("bucket") == "unknown" for e in entries):
-        order.append("unknown")
-    buckets, worst = [], "GREEN"
-    rank = {"GREEN": 0, "YELLOW": 1, "RED": 2}
-    premium_level = "GREEN"
-    for name in order:
-        b = cfg["buckets"][name]
-        u = window_usage(entries, name, now)
-        info_5h = get_real_quota_window(name, "5h") if use_real else None
-        info_7d = get_real_quota_window(name, "7d") if use_real else None
+    import dashboard
 
-        # Use real quota if available
-        if info_5h is not None or info_7d is not None:
-            p5 = (1.0 - info_5h["fraction"]) if (info_5h and not info_5h.get("disabled")) else (1.0 if (info_5h and info_5h.get("disabled")) else None)
-            p7 = (1.0 - info_7d["fraction"]) if (info_7d and not info_7d.get("disabled")) else (1.0 if (info_7d and info_7d.get("disabled")) else None)
-            valid_p = [p for p in (p5, p7) if p is not None]
-            worst_lvl = max(valid_p) if valid_p else 0.0
-            th = cfg.get("thresholds", {})
-            if worst_lvl >= th.get("red", 0.85):
-                lvl = "RED"
-            elif worst_lvl >= th.get("yellow", 0.6):
-                lvl = "YELLOW"
-            else:
-                lvl = "GREEN"
-
-            buckets.append({
-                "name": name,
-                "t5": u["t5"], "b5": b.get("budget_5h", 0), "p5": round(p5, 4) if p5 is not None else None,
-                "t7": u["t7"], "b7": b.get("budget_7d", 0), "p7": round(p7, 4) if p7 is not None else None,
-                "disabled5": bool(info_5h and info_5h.get("disabled")),
-                "disabled7": bool(info_7d and info_7d.get("disabled")),
-                "level": lvl,
-                "color": BUCKET_COLORS.get(name, "#9aa0a6"),
-                "real": True
-            })
-            if rank[lvl] > rank[worst]:
-                worst = lvl
-            if b.get("tier") == "premium" and rank[lvl] > rank[premium_level]:
-                premium_level = lvl
-            continue
-
-        lvl, p5, p7 = level_for(u, b, cfg)
-        if rank[lvl] > rank[worst]:
-            worst = lvl
-        if b.get("tier") == "premium" and rank[lvl] > rank[premium_level]:
-            premium_level = lvl
-        buckets.append({"name": name, "t5": u["t5"], "b5": b.get("budget_5h", 0), "p5": round(p5, 4),
-                        "t7": u["t7"], "b7": b.get("budget_7d", 0), "p7": round(p7, 4),
-                        "disabled5": False, "disabled7": False,
-                        "level": lvl, "color": BUCKET_COLORS.get(name, "#9aa0a6"),
-                        "real": False})
-    hourly = []
-    start = int(now // 3600) * 3600 - 23 * 3600
-    for i in range(24):
-        h0 = start + i * 3600
-        row = {"label": time.strftime("%m-%d %H:00", time.localtime(h0))}
-        for e in entries:
-            if h0 <= e.get("ts", 0) < h0 + 3600:
-                row[e.get("bucket", "unknown")] = row.get(e.get("bucket", "unknown"), 0) + e.get("tok", 0)
-        hourly.append(row)
-    total7 = sum(x["t7"] for x in buckets)
-    prem7 = sum(x["t7"] for x in buckets if cfg["buckets"][x["name"]].get("tier") == "premium")
-    mix = {}
-    for e in entries:
-        h = e.get("hint")
-        if h in ("T0", "T1", "T2", "T3"):
-            mix[h] = mix.get(h, 0) + 1
-    if premium_level == "RED":
-        rec = "🔴 Limite Claude atteinte ou imminente — privilégier Gemini Flash pour les tâches courantes."
-    elif premium_level == "YELLOW":
-        rec = "🟡 Mode conservation — tâches simples/standard déléguées automatiquement à Flash/Pro."
-    else:
-        rec = "🟢 Quotas nominaux — usage normal."
-    return {"generated": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)), "level": worst,
-            "buckets": buckets, "hourly": hourly, "order": order, "colors": BUCKET_COLORS,
-            "offload": (1 - prem7 / float(total7)) if total7 else None,
-            "calls": len(entries), "mix": mix, "rec": rec, "real": use_real}
+    return dashboard.build_dashboard_data(
+        cfg,
+        now,
+        read_ledger=read_ledger,
+        fetch_quotas=_fetch_antigravity_quotas,
+        get_real_quota_window=get_real_quota_window,
+        window_usage=window_usage,
+        level_for=level_for,
+    )
 
 
 def cmd_dashboard(args):
+    import dashboard
+
     cfg = load_config()
-    out = args[0] if args else os.path.join(DATA_DIR, "dashboard.html")
     data = build_dashboard_data(cfg, time.time())
-    html = DASHBOARD_HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False))
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(html)
-    print(os.path.abspath(out))
+    print(dashboard.render_dashboard(args, data_dir=DATA_DIR, cfg=cfg, data=data))
 
 
 def cmd_calibrate(args):

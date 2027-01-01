@@ -7,12 +7,6 @@
 > **Maximized intelligence per quota unit for Google Antigravity.**  
 > Automatically protect your scarce Claude Opus/Sonnet quota by delegating mechanical tasks to Gemini Flash, keeping your premium reasoning capacity for the problems that actually need it.
 
----
-
-[한국어 문서 (README.ko.md)](README.ko.md)
-
----
-
 ## 📌 The Problem
 
 Google Antigravity provides access to top-tier reasoning models like **Claude Opus 5.5**, but non-Gemini models operate under strict, non-transparent rolling 5-hour and weekly quotas. 
@@ -38,7 +32,7 @@ Without intelligent routing:
    - **Auto mode** (main = Claude Opus or any newer top model): T3 is solved by Claude itself, T2 by Gemini Pro or Claude, T1 by Flash, T0 answered briefly.
    - **Economy mode** (main = Gemini Flash): T3 is handed to a Gemini Pro subagent automatically; Claude quota is never touched.
    - Why a ceiling? Antigravity subagents can only run Gemini tiers (`flash_lite`/`flash`/`pro`) or inherit the main model, so Claude can only be reached as the main model.
-6. **Generative UI Dashboard & Accurate Calibration**: View your real-time usage and savings directly inside the chat interface (`"show usage"` or `"사용량 보여줘"`). Calibrate thresholds at any time using your actual provider percentage: `python scripts/router.py calibrate claude 5h <actual_percent>`.
+6. **Generative UI Dashboard & Accurate Calibration**: View your real-time usage and savings directly inside the chat interface (`"show usage"` or `"montre l'usage"`). Calibrate thresholds at any time using your actual provider percentage: `python scripts/router.py calibrate claude 5h <actual_percent>`.
 7. **Multilingual Token Efficiency Protocol (Hybrid Optimization)**: Eliminates the 30%–50% BPE token surcharge of non-English languages (e.g. French) through a 4-layer strategy:
    - *Telegraphic Style*: Conversational turns use direct phrasing, action verbs, and concise bullets without polite filler.
    - *Quota-Adaptive Asymmetry*: Routine chat remains in French; complex technical deliverables (>20 lines) switch to dense technical English under `YELLOW` / `RED` quota.
@@ -78,7 +72,7 @@ Once installed, the router works entirely in the background. You can interact wi
 
 | What you say | What happens |
 |---|---|
-| `"사용량 보여줘"` or `"show usage"` | Renders an interactive Generative UI dashboard inline in your chat. |
+| `"show usage"` or `"montre l'usage"` | Renders an interactive Generative UI dashboard inline in your chat. |
 | *"Hit a rate limit!"* | Run calibration so thresholds match your actual account caps. |
 | Normal coding | The agent silently delegates mechanical subtasks to save your quota. |
 

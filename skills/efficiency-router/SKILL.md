@@ -16,7 +16,7 @@ CLI: `python ~/.gemini/config/plugins/efficiency-router/scripts/router.py <cmd>`
 
 | Situation | Command |
 |---|---|
-| User asks "how much have I used?" / "사용량 보여줘" | `dashboard "<artifact_dir>/router_dashboard.html"` then reply with `<agent-embed src="file:///<artifact_dir>/router_dashboard.html"></agent-embed>` (forward slashes). Add at most 2 lines of commentary. |
+| User asks "how much have I used?" / "montre l'usage" | `dashboard "<artifact_dir>/router_dashboard.html"` then reply with `<agent-embed src="file:///<artifact_dir>/router_dashboard.html"></agent-embed>` (forward slashes). Add at most 2 lines of commentary. |
 | Text-only quick check | `status` |
 | User says they just hit a limit | `calibrate <bucket> 5h` (or `7d` for the weekly cap) |
 | Status shows unmapped model names | `alias "<raw name>" <claude\|gemini_pro\|gemini_flash>` |
